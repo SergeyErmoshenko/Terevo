@@ -60,9 +60,15 @@ function startBackend() {
       return;
     }
     const backendEnv = packagedBackendEnv();
-    backend = spawn(executable, [], {
+    // On Windows the backend is a Gradle .bat start script. Modern Node (and therefore Electron)
+    // refuses to spawn .bat files without a shell (CVE-2024-27980 hardening) and fails with
+    // EINVAL, so go through cmd.exe and quote the path manually - the install directory may
+    // contain spaces or non-ASCII characters.
+    const onWindows = process.platform === "win32";
+    backend = spawn(onWindows ? `"${executable}"` : executable, [], {
       cwd: app.getPath("userData"),
       windowsHide: true,
+      shell: onWindows,
       stdio: ["ignore", "ignore", "pipe"],
       env: {
         ...process.env,
@@ -94,6 +100,17 @@ function startBackend() {
       backendToken = null;
     });
   });
+}
+
+// Terminates the backend. On Windows the direct child is cmd.exe (a .bat start script), so a
+// plain kill() would orphan the java process underneath - kill the whole process tree instead.
+function stopBackend() {
+  if (!backend) return;
+  if (process.platform === "win32" && backend.pid) {
+    spawn("taskkill", ["/pid", String(backend.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" }).once("error", () => {});
+  }
+  if (!backend.killed) backend.kill();
+  backend = null;
 }
 
 async function waitForBackend() {
@@ -453,12 +470,10 @@ app.whenReady().then(async () => {
   app.quit();
 });
 app.on("window-all-closed", () => {
-  if (backend && !backend.killed) backend.kill();
+  stopBackend();
   if (process.platform !== "darwin") app.quit();
 });
-app.on("before-quit", () => {
-  if (backend && !backend.killed) backend.kill();
-});
+app.on("before-quit", () => stopBackend());
 app.on("activate", () => {
   if (BrowserWindow.getAllWindows().length === 0) createWindow();
 });
