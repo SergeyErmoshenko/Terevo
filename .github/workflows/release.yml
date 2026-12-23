@@ -57,6 +57,16 @@ jobs:
         shell: bash
         run: ./gradlew --no-daemon --console=plain -Pversion=${{ steps.version.outputs.value }} -Dorg.gradle.java.home="$JAVA_HOME" installDist
 
+      - name: Bundle Graphviz (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          curl -sL -o graphviz.zip "https://gitlab.com/api/v4/projects/4207231/packages/generic/graphviz-releases/16.1.3/windows_10_cmake_Release_Graphviz-16.1.3-win64.zip"
+          powershell.exe -NoProfile -Command "Expand-Archive -Path graphviz.zip -DestinationPath graphviz-extracted -Force"
+          mkdir -p build/install/terevo-backend/graphviz
+          mv graphviz-extracted/Graphviz-*-win64 build/install/terevo-backend/graphviz/windows
+          test -f build/install/terevo-backend/graphviz/windows/bin/dot.exe
+
       - name: Install frontend dependencies
         shell: bash
         run: npm ci

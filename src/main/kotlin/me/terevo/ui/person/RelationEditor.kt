@@ -138,5 +138,33 @@ fun DomainError.toRelationMessage(tree: FamilyTree): String = when (this) {
 
     is DomainError.Missing.Person -> "Человек не найден"
     is DomainError.Missing.Relation -> "Связь не найдена"
-    else -> "Не удалось изменить связь"
+    is DomainError.Missing.Event -> "Событие не найдено"
+
+    is DomainError.Tree.PersonAlreadyExists -> "Человек с таким идентификатором уже существует"
+    is DomainError.Tree.RelationAlreadyExists -> "Связь с таким идентификатором уже существует"
+    is DomainError.Tree.EventAlreadyExists -> "Событие с таким идентификатором уже существует"
+
+    is DomainError.Storage.Failure -> "Ошибка при записи проекта: ${reason}"
+    is DomainError.Storage.CorruptedRecord -> "Повреждённая запись (${table}): ${reason}"
+    is DomainError.Project.AlreadyExists -> "Проект по этому пути уже существует"
+    is DomainError.Project.NotFound -> "Файл проекта не найден"
+    is DomainError.Project.NotAProject -> "Это не файл проекта Terevo"
+    is DomainError.Project.Corrupted -> "Файл проекта повреждён: ${reason}"
+    is DomainError.Project.SchemaTooNew -> "Файл создан более новой версией Terevo — обновите приложение"
+    is DomainError.Project.Locked -> "Проект уже открыт в другом окне"
+
+    is DomainError.Name.Blank -> "Имя не может быть пустым"
+    is DomainError.Name.MaidenNameRequiresFemaleGender -> "Девичья фамилия может быть только у женщины"
+    is DomainError.Date.InvalidFormat -> "Непонятный формат даты: «${value}»"
+    is DomainError.Date.RangeReversed -> "Конечная дата не может быть раньше начальной"
+    is DomainError.Date.DeathBeforeBirth -> "Дата смерти не может быть раньше даты рождения"
+    is DomainError.Place.Blank -> "Название места не может быть пустым"
+    is DomainError.CustomField.BlankKey -> "У дополнительного поля должно быть название"
+    is DomainError.Media.Duplicate -> "Такое фото уже добавлено"
+    is DomainError.Event.BlankType -> "У события должен быть тип"
+    is DomainError.Event.NoParticipants -> "У события должен быть хотя бы один участник"
+    is DomainError.Event.DuplicateParticipant -> "Участник события повторяется"
+
+    is DomainError.History.NothingToUndo, is DomainError.History.NothingToRedo -> "Нечего отменять или повторять"
+    else -> "Не удалось изменить связь ($this)"
 }

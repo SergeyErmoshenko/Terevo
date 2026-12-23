@@ -41,7 +41,11 @@ internal fun buildNode(record: List<GedcomLine>): GedcomNode {
     return root
 }
 
-private class ImportContext(val notes: Map<String, String>, val sources: Map<String, String>)
+private class ImportContext(
+    val notes: Map<String, String>,
+    val sources: Map<String, String>,
+    val names: Map<String, String> = emptyMap(),
+)
 
 private class ImportedPerson(val person: Person, val events: List<Event>, val parentFamilies: Map<String, String?>)
 
@@ -109,16 +113,39 @@ private val HANDLED_TAGS = setOf(
     "INDI", "FAM", "NAME", "GIVN", "SURN", "SPFX", "NSFX", "NPFX", "NICK", "TYPE", "SEX", "BIRT", "DEAT",
     "DATE", "PLAC", "MAP", "LATI", "LONG", "FORM", "NOTE", "CONT", "CONC", "FAMC", "FAMS", "PEDI", "HUSB",
     "WIFE", "CHIL", "MARR", "DIV", "ADDR", "ADR1", "ADR2", "ADR3", "CITY", "STAE", "POST", "CTRY", "OCCU",
-    "RESI", "SOUR", "PAGE", "CAUS", "AGNC", "AGE",
+    "RESI", "SOUR", "PAGE", "CAUS", "AGNC", "AGE", "ASSO", "RELA", "ROLE",
 ) + PERSON_EVENTS.keys + FAMILY_EVENTS.keys + PERSON_ATTRIBUTES.keys
 
-private val SILENT_TAGS = setOf("CHAN", "TIME", "_UID", "UID", "RIN", "RFN", "AFN", "REFN")
+// Media objects (OBJE/FILE) point at files on the exporting machine and cannot be carried over,
+// and _PRIM is an exporter-specific "primary photo" flag - recognized, but not worth showing.
+private val SILENT_TAGS = setOf("CHAN", "TIME", "_UID", "UID", "RIN", "RFN", "AFN", "REFN", "OBJE", "FILE", "_PRIM")
 
 private val MAIDEN_NAME_TYPES = setOf("maiden", "birth", "birth name", "maiden name")
 
 private val ALIAS_NAME_TYPES = setOf("aka", "alias", "also known as", "nickname", "religious", "immigrant", "other")
 
 private val UNKNOWN_DATES = setOf("UNKNOWN", "?", "Y", "N", "НЕИЗВЕСТНО")
+
+private val ASSOCIATION_ROLES = mapOf(
+    "godfather" to "Крёстный отец",
+    "godmother" to "Крёстная мать",
+    "godson" to "Крёстный сын",
+    "goddaughter" to "Крёстная дочь",
+    "godchild" to "Крёстник",
+    "godparent" to "Крёстный",
+    "guardian" to "Опекун",
+    "ward" to "Подопечный",
+    "friend" to "Друг",
+    "neighbor" to "Сосед",
+    "neighbour" to "Сосед",
+    "relative" to "Родственник",
+    "adopted child" to "Приёмный ребёнок",
+    "adopted child of" to "Приёмный ребёнок",
+    "foster child" to "Приёмный ребёнок",
+    "servant" to "Слуга",
+    "employee" to "Работник",
+    "employer" to "Работодатель",
+)
 
 private val PATRONYMIC = Regex("(?iu).*(ович|евич|ьич|ич|овна|евна|ична|инична|оглы|кызы|улы)$")
 
@@ -131,7 +158,7 @@ private val LEADING_MAIDEN = Regex("""^\(([^()]+)\)\s*(.*)$""")
 internal fun importGedcom(text: String): GedcomPreview {
     val lines = text.lineSequence().filter(String::isNotBlank).map(::parseLine).toList()
     val records = records(lines)
-    val context = ImportContext(sharedNotes(records), sharedSources(records))
+    val context = ImportContext(sharedNotes(records), sharedSources(records), sharedNames(records))
     val imported = linkedMapOf<String, ImportedPerson>()
     records.filter { it.first().tag == "INDI" }.forEach { record ->
         val pointer = record.first().pointer ?: return@forEach
@@ -186,6 +213,17 @@ private fun sharedSources(records: List<List<GedcomLine>>): Map<String, String> 
         val title = node.child("TITL")?.text() ?: node.child("ABBR")?.text() ?: node.value
         record.first().pointer!! to title
     }
+
+// ASSO pointers are resolved to display names, so associations import as readable fields
+// ("Крёстная мать: Зоя Александровна Вашкинская") instead of dangling record pointers.
+private fun sharedNames(records: List<List<GedcomLine>>): Map<String, String> = records
+    .filter { it.first().tag == "INDI" && it.first().pointer != null }
+    .mapNotNull { record ->
+        val name = buildNode(record).child("NAME")?.let(::readName) ?: return@mapNotNull null
+        val display = listOfNotNull(name.given, name.surname).filter(String::isNotBlank).joinToString(" ")
+        if (display.isBlank()) null else record.first().pointer!! to display
+    }
+    .toMap()
 
 private fun importPerson(node: GedcomNode, context: ImportContext): ImportedPerson {
     val id = PersonId.next()
@@ -292,6 +330,13 @@ private fun importPerson(node: GedcomNode, context: ImportContext): ImportedPers
     node.sourceTexts(context).forEach { field("Источник", it) }
 
     val occupation = node.all("OCCU").map { it.text() }.filter(String::isNotBlank).distinct().joinToString("; ")
+    node.all("ASSO").forEach { asso ->
+        val target = context.names[asso.value] ?: return@forEach
+        val label = asso.child("RELA")?.text()?.trim()?.takeIf(String::isNotBlank)
+            ?.let { ASSOCIATION_ROLES[it.lowercase()] ?: it.replaceFirstChar(Char::uppercaseChar) }
+            ?: "Ассоциация"
+        field("Ассоциация", "$label: $target")
+    }
     val notes = node.noteTexts(context).joinToString("\n")
 
     val person = Person.create(

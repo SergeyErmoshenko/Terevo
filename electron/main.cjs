@@ -52,6 +52,19 @@ function packagedBackendEnv() {
   };
 }
 
+function backendLogPath() {
+  // Persists backend stderr so launch/import failures are diagnosable on machines with no console.
+  const dir = path.join(app.getPath("userData"), "logs");
+  const file = path.join(dir, "backend.log");
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    if (fs.existsSync(file) && fs.statSync(file).size > 5 * 1024 * 1024) fs.writeFileSync(file, "");
+  } catch {
+    // Logging is best-effort; a read-only directory must not break startup.
+  }
+  return file;
+}
+
 function startBackend() {
   return new Promise((resolve, reject) => {
     const executable = backendExecutable();
@@ -60,6 +73,7 @@ function startBackend() {
       return;
     }
     const backendEnv = packagedBackendEnv();
+    const logFile = backendLogPath();
     // On Windows the backend is a Gradle .bat start script. Modern Node (and therefore Electron)
     // refuses to spawn .bat files without a shell (CVE-2024-27980 hardening) and fails with
     // EINVAL, so go through cmd.exe and quote the path manually - the install directory may
@@ -80,6 +94,7 @@ function startBackend() {
     backend.stderr.on("data", (chunk) => {
       backendLog = (backendLog + chunk).slice(-12000);
       process.stderr.write(chunk);
+      fs.appendFile(logFile, chunk, () => {});
       const marker = backendLog.match(/TEREVO_SERVER_READY (\d+) ([a-f0-9-]+)/);
       if (!marker || backendAddress) return;
       backendAddress = `http://127.0.0.1:${marker[1]}`;
