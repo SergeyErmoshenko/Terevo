@@ -166,5 +166,4 @@ fun DomainError.toRelationMessage(tree: FamilyTree): String = when (this) {
     is DomainError.Event.DuplicateParticipant -> "Участник события повторяется"
 
     is DomainError.History.NothingToUndo, is DomainError.History.NothingToRedo -> "Нечего отменять или повторять"
-    else -> "Не удалось изменить связь ($this)"
 }
