@@ -83,7 +83,9 @@ function startBackend() {
       cwd: app.getPath("userData"),
       windowsHide: true,
       shell: onWindows,
-      stdio: ["ignore", "ignore", "pipe"],
+      // stdin stays open for the app's lifetime; the backend exits when it hits EOF, so a
+      // force-killed app (e.g. by the installer) cannot leave a java process locking files.
+      stdio: ["pipe", "ignore", "pipe"],
       env: {
         ...process.env,
         ...(backendEnv.graphvizPath ? { TEREVO_DOT: backendEnv.graphvizPath } : {}),
@@ -121,6 +123,11 @@ function startBackend() {
 // plain kill() would orphan the java process underneath - kill the whole process tree instead.
 function stopBackend() {
   if (!backend) return;
+  try {
+    backend.stdin?.end();
+  } catch {
+    // Already dead - the EOF watchdog takes it from here.
+  }
   if (process.platform === "win32" && backend.pid) {
     spawn("taskkill", ["/pid", String(backend.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" }).once("error", () => {});
   }
