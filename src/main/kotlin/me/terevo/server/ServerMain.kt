@@ -26,16 +26,15 @@ fun main() {
     }
 }
 
-// The desktop app owns the write end of our stdin. When it dies - crash, installer force-kill,
-// anything that bypasses graceful shutdown - the pipe closes, the read returns EOF and the
-// backend shuts down instead of outliving the UI and locking its files against an upgrade.
-// Graceful quits stop us sooner via kill()/taskkill; this is the backstop.
+// The desktop app passes its pid; when that process dies - crash, installer force-kill, anything
+// that bypasses graceful shutdown - the backend shuts down instead of outliving the UI and
+// locking its files against an upgrade. Graceful quits stop us sooner via kill()/taskkill;
+// this is the backstop. Worst case lag is one poll interval.
 private fun watchUiProcess(controller: AppController) {
+    val parentPid = System.getenv("TEREVO_PARENT_PID")?.toLongOrNull() ?: return
     Thread {
-        try {
-            System.`in`.read()
-        } catch (_: Exception) {
-            // A broken stdin pipe means the same thing as EOF: the app is gone.
+        while (ProcessHandle.of(parentPid).orElse(null)?.isAlive == true) {
+            Thread.sleep(UI_PROCESS_POLL_MILLIS)
         }
         System.err.println("TEREVO_UI_PROCESS_GONE")
         controller.close()
@@ -45,3 +44,5 @@ private fun watchUiProcess(controller: AppController) {
         name = "terevo-ui-watchdog"
     }.start()
 }
+
+private const val UI_PROCESS_POLL_MILLIS = 2000L
